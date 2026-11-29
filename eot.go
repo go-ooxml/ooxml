@@ -54,9 +54,7 @@ func sfntTables(font []byte) (map[string][]byte, error) {
 // fontName returns name record id, as UTF-16 code units, preferring the
 // Windows Unicode records over the Macintosh Roman ones.
 func fontName(name []byte, id uint16) []uint16 {
-	if len(name) < 6 {
-		return nil
-	}
+	// name is at least 6 bytes: eotWrap checks.
 	count, strOff := int(binary.BigEndian.Uint16(name[2:])), int(binary.BigEndian.Uint16(name[4:]))
 	var mac []uint16
 	for i := 0; i < count && 6+12*(i+1) <= len(name); i++ {

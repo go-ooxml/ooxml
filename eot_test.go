@@ -41,10 +41,17 @@ func testTTF(family string, weight uint16, italic bool) []byte {
 	be.PutUint16(os2[0:], 1) // version 1 has the code page ranges
 	be.PutUint32(os2[78:], 0x20000000)
 
-	tabs := []struct {
-		tag  string
-		data []byte
-	}{{"OS/2", os2}, {"head", head}, {"name", name}}
+	return sfnt(table{"OS/2", os2}, table{"head", head}, table{"name", name})
+}
+
+type table struct {
+	tag  string
+	data []byte
+}
+
+// sfnt assembles a font file from tables.
+func sfnt(tabs ...table) []byte {
+	be := binary.BigEndian
 	out := be.AppendUint32(nil, 0x00010000)
 	out = be.AppendUint16(out, uint16(len(tabs)))
 	out = append(out, 0, 0, 0, 0, 0, 0)
@@ -126,14 +133,30 @@ func TestEOTWrap(t *testing.T) {
 }
 
 func TestEOTWrapRefuses(t *testing.T) {
-	for name, data := range map[string][]byte{
-		"empty":      nil,
-		"text":       []byte("font data, not a font"),
-		"collection": append([]byte("ttcf"), make([]byte, 40)...),
-		"cff":        append([]byte("OTTO"), make([]byte, 40)...),
+	good := testTTF("Lato", 400, false)
+	cut := append([]byte(nil), good[:12]...)
+	cut[5] = 9 // nine tables announced, none there
+	beyond := append([]byte(nil), good...)
+	binary.BigEndian.PutUint32(beyond[12+12:], 1<<20) // the first table's length
+	noFamily := testTTF("", 400, false)
+	for name, c := range map[string]struct {
+		data []byte
+		want string
+	}{
+		"empty":         {nil, "too short"},
+		"text":          {[]byte("font data, not a font"), "signature"},
+		"collection":    {append([]byte("ttcf"), make([]byte, 40)...), "signature"},
+		"cff":           {append([]byte("OTTO"), make([]byte, 40)...), "signature"},
+		"cut directory": {cut, "cut short"},
+		"table outside": {beyond, "outside the file"},
+		"no head":       {sfnt(table{"name", make([]byte, 6)}), "no head"},
+		"short head":    {sfnt(table{"head", make([]byte, 20)}, table{"name", make([]byte, 6)}), "no head"},
+		"short name":    {sfnt(table{"head", make([]byte, 54)}, table{"name", make([]byte, 5)}), "no head"},
+		"no family":     {noFamily, "no family name"},
 	} {
-		if _, err := eotWrap(data); err == nil {
-			t.Errorf("%s: no error", name)
+		_, err := eotWrap(c.data)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: error %v, want one saying %q", name, err, c.want)
 		}
 	}
 }

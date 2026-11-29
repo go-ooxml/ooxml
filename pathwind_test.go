@@ -36,8 +36,17 @@ func TestHolesWindOppositely(t *testing.T) {
 	if r[0].P[0] != (Point{0, 100}) || r[len(r)-1].Op != 'Z' || len(r) != len(outer) {
 		t.Errorf("reversed square %v", r)
 	}
-	if got := windForHoles([][]PathCmd{outer}); signed(got[0]) != signed(outer) {
-		t.Error("a single outline was turned")
+	for _, one := range [][]PathCmd{outer, reversePath(outer)} {
+		if got := windForHoles([][]PathCmd{one}); signed(got[0]) != signed(one) {
+			t.Error("a single outline was turned")
+		}
+	}
+	odd := []PathCmd{{Op: 'L', P: [3]Point{{1, 1}}}}
+	if got := reversePath(odd); len(got) != 1 || got[0] != odd[0] {
+		t.Errorf("a path with no move-to was changed: %v", got)
+	}
+	if got := reversePath(nil); got != nil {
+		t.Errorf("empty path became %v", got)
 	}
 	// Two outlines side by side are both outer: neither is turned into a hole.
 	side := windForHoles([][]PathCmd{square(0, 0, 10, 10), square(20, 0, 30, 10)})
