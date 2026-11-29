@@ -461,7 +461,7 @@ func geometry(b *bytes.Buffer, sh Shape) {
 		// One a:path: its subpaths' overlaps are holes, which is what makes a
 		// border ring or a cut-out shadow.
 		fmt.Fprintf(b, `<a:path w="%d" h="%d">`, max(sh.W, 1), max(sh.H, 1))
-		for _, path := range g.Paths {
+		for _, path := range windForHoles(g.Paths) {
 			for _, c := range path {
 				switch c.Op {
 				case 'M':
