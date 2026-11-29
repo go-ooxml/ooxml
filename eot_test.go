@@ -132,6 +132,37 @@ func TestEOTWrap(t *testing.T) {
 	}
 }
 
+// TestEOTWrapMacFont: a font with only a Macintosh Roman name record, no OS/2
+// table and a bold italic macStyle still wraps, taking weight and style from
+// head.
+func TestEOTWrapMacFont(t *testing.T) {
+	be := binary.BigEndian
+	head := make([]byte, 54)
+	head[45] = 3 // macStyle: bold, italic
+	name := be.AppendUint16(nil, 0)
+	name = be.AppendUint16(name, 2)
+	name = be.AppendUint16(name, 30)               // 6 + two 12-byte records
+	for _, v := range []uint16{1, 0, 0, 2, 4, 0} { // id 2, not the family: skipped
+		name = be.AppendUint16(name, v)
+	}
+	for _, v := range []uint16{1, 0, 0, 1, 3, 4} { // id 1, "Mac", after the first
+		name = be.AppendUint16(name, v)
+	}
+	name = append(name, "BoldMac"...)
+	eot, err := eotWrap(sfnt(table{"head", head}, table{"name", name}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	le := binary.LittleEndian
+	if eot[27] != 1 || le.Uint32(eot[28:]) != 700 {
+		t.Errorf("italic %d weight %d, want 1 and 700", eot[27], le.Uint32(eot[28:]))
+	}
+	at := 60 + 4 + 16
+	if le.Uint16(eot[at+2:]) != 6 || le.Uint16(eot[at+4:]) != 'M' {
+		t.Errorf("family name % x", eot[at:at+10])
+	}
+}
+
 func TestEOTWrapRefuses(t *testing.T) {
 	good := testTTF("Lato", 400, false)
 	cut := append([]byte(nil), good[:12]...)

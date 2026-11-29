@@ -55,6 +55,17 @@ func TestHolesWindOppositely(t *testing.T) {
 	}
 }
 
+// A subpath with no area has no direction to set: it is left as it is.
+func TestFlatSubpathIsKept(t *testing.T) {
+	flat := []PathCmd{{Op: 'M', P: [3]Point{{0, 0}}}, {Op: 'L', P: [3]Point{{5, 5}}}, {Op: 'L', P: [3]Point{{9, 9}}}, {Op: 'Z'}}
+	out := windForHoles([][]PathCmd{square(0, 0, 100, 100), flat})
+	for i := range flat {
+		if out[1][i] != flat[i] {
+			t.Fatalf("command %d changed: %v", i, out[1][i])
+		}
+	}
+}
+
 func TestReversePathCurves(t *testing.T) {
 	p := []PathCmd{
 		{Op: 'M', P: [3]Point{{0, 0}}},
