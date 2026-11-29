@@ -52,7 +52,7 @@ func editable(t testing.TB) Presentation {
 	return Presentation{
 		Width: 1280 * 9525, Height: 720 * 9525, Title: "Editable",
 		Images: []Image{{Data: p, Type: "png"}},
-		Fonts:  []Font{{Typeface: "Lato", Regular: []byte("font data"), BoldItal: []byte("more font data")}},
+		Fonts:  []Font{{Typeface: "Lato", Regular: testTTF("Lato", 400, false), BoldItal: testTTF("Lato", 700, true)}},
 		Slides: []PresentationSlide{slide("One"), slide("Two")},
 	}
 }
@@ -131,9 +131,6 @@ func TestEditableSlidesAreWhole(t *testing.T) {
 		if !strings.Contains(pres, want) {
 			t.Errorf("presentation.xml lacks %s", want)
 		}
-	}
-	if !strings.Contains(string(files["[Content_Types].xml"]), "application/x-font-ttf") {
-		t.Error("the font parts are not typed application/x-font-ttf (§15.2.13)")
 	}
 	s1 := string(files["ppt/slides/slide1.xml"])
 	for _, want := range []string{

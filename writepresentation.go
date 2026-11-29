@@ -177,8 +177,12 @@ func WritePresentation(p Presentation) ([]byte, error) {
 			if data == nil {
 				continue
 			}
-			name := "fonts/font" + strconv.Itoa(i+1) + "_" + strconv.Itoa(j) + ".ttf"
-			parts = append(parts, opc.NewPart{Name: "ppt/" + name, ContentType: ctFontData, Data: data})
+			eot, err := eotWrap(data)
+			if err != nil {
+				return nil, fmt.Errorf("ooxml: font %q: %w", f.Typeface, err)
+			}
+			name := "fonts/font" + strconv.Itoa(i+1) + "_" + strconv.Itoa(j) + ".fntdata"
+			parts = append(parts, opc.NewPart{Name: "ppt/" + name, ContentType: ctFontData, Data: eot})
 			ref[j] = "rId" + strconv.Itoa(next)
 			presRels = append(presRels, opc.Rel{ID: ref[j], Type: relFont, Target: name})
 			next++
@@ -262,11 +266,12 @@ func WritePresentation(p Presentation) ([]byte, error) {
 	return opc.Build(parts, rels)
 }
 
-// The embedded fonts' content and relationship types. The data is the font
-// file itself, which §15.2.13 types application/x-font-ttf (Open Font
-// Format); application/x-fontdata would announce Embedded OpenType.
+// The embedded fonts' content and relationship types. PowerPoint writes
+// .fntdata parts of type application/x-fontdata holding Embedded OpenType
+// (see eot.go); a bare TrueType file typed application/x-font-ttf is not read
+// by LibreOffice, whose importer passes the part to its EOT reader.
 const (
-	ctFontData = "application/x-font-ttf"
+	ctFontData = "application/x-fontdata"
 	relFont    = relDoc + "font"
 )
 
