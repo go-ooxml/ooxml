@@ -22,6 +22,15 @@ func TestEncode(t *testing.T) {
 		{"_x0041_", "_x005F_x0041_"},
 		{"_x004G_", "_x004G_"},
 		{"_x0041", "_x0041"},
+		// ⛔ "_xHHHH" followed by a character whose OWN escape starts with
+		// "_": the two together spell an escape the reader would take.
+		{"_x0000\x00", "_x005F_x0000_x0000_"},
+		{"_x0041\b", "_x005F_x0041_x0008_"},
+		{"_x0041￾", "_x005F_x0041_xFFFE_"},
+		{"_x0041a", "_x0041a"},
+		{"_x0041\xff", "_x0041�"},
+		{"_y0041\x00", "_y0041_x0000_"},
+		{"_x00G1\x00", "_x00G1_x0000_"},
 		{"a_b", "a_b"},
 		{"bad\xffutf8", "bad�utf8"},
 		{"é😀", "é😀"},
