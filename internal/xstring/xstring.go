@@ -30,7 +30,7 @@ func Encode(s string) string {
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
 		switch {
-		case r == '_' && isEscape(s[i:]):
+		case r == '_' && startsEscape(s[i:]):
 			b.WriteString("_x005F_")
 		case !xmlChar(r):
 			writeEscape(&b, r)
@@ -59,6 +59,28 @@ func Decode(s string) string {
 		i++
 	}
 	return b.String()
+}
+
+// startsEscape says whether the underscore at the start of s would begin a
+// _xHHHH_ in the ENCODED text. That is the case when s itself begins with
+// _xHHHH_, and also when s begins with _xHHHH and the next character's own
+// encoding starts with an underscore: an underscore, or a character XML cannot
+// carry. "_x0000" followed by U+0000 encodes the NUL as _x0000_, and without
+// this the reader sees "_x0000_" first and decodes the wrong run.
+func startsEscape(s string) bool {
+	if isEscape(s) {
+		return true
+	}
+	if len(s) < 7 || s[1] != 'x' {
+		return false
+	}
+	for _, c := range []byte(s[2:6]) {
+		if hexDigit(c) < 0 {
+			return false
+		}
+	}
+	r, _ := utf8.DecodeRuneInString(s[6:])
+	return !xmlChar(r)
 }
 
 // isEscape says whether s begins with _xHHHH_.
