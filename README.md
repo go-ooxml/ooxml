@@ -361,6 +361,19 @@ what the cell computes with, and the number is what it showed.
 A **phonetic hint** (`rPh`) is stored beside a word and never shown in the
 cell; its `<t>` would otherwise be appended to the string.
 
+### A sheet is a rectangle, so its area is bounded
+
+Every row is padded to the widest one, so one cell at `XFD1` followed by empty
+`<row/>` elements asks for rows × 16 384 cells: a 1 402 byte workbook of 2 000
+rows allocated 9.4 GB. The cells of all sheets together, padding included, are
+bounded at `DefaultMaxCells` (4 194 304); past it the parse returns a
+`*LimitError`, which matches `ErrTooLarge`.
+
+```go
+book, err := ooxml.ParseWorkbookContext(ctx, xlsx, opc.Limits{},
+	ooxml.Options{MaxCells: 1 << 24}) // a larger workbook, on purpose
+```
+
 ## ⛔ Four things in the file that must not reach the document
 
 | | |
