@@ -369,6 +369,10 @@ rows allocated 9.4 GB. The cells of all sheets together, padding included, are
 bounded at `DefaultMaxCells` (4 194 304); past it the parse returns a
 `*LimitError`, which matches `ErrTooLarge`.
 
+This is new behaviour: a workbook above 4 194 304 cells, padding included,
+was read before and is now refused. One that is meant to be that large needs
+`ParseWorkbookContext` with a higher `MaxCells`:
+
 ```go
 book, err := ooxml.ParseWorkbookContext(ctx, xlsx, opc.Limits{},
 	ooxml.Options{MaxCells: 1 << 24}) // a larger workbook, on purpose

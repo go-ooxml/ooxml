@@ -103,6 +103,9 @@ func ParseWorkbookContext(ctx context.Context, src []byte, lim opc.Limits, opt O
 	var blocks []richdoc.Block
 	read := 0
 	for _, s := range sheets {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		r, ok := byID[s.relID]
 		if !ok || !opc.SameRelType(r.Type, relWorksheet) || r.External {
 			continue

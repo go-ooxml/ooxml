@@ -89,24 +89,41 @@ func TestParseWorkbookStopsWhenItsContextIsDone(t *testing.T) {
 		"xl/sharedStrings.xml":     `<?xml version="1.0"?><sst xmlns="x"><si><t>a</t></si></sst>`,
 	}, `<sheet name="s" sheetId="1" r:id="rId1"/>`,
 		map[string]string{"rId1": "worksheets/sheet1.xml", "rId2": "sharedStrings.xml"})
-	// The looks, in order: on entry, at the shared string, at each of 3 rows.
-	// The error names the part being read when it was noticed, which is what
-	// tells one look from the next.
+	// The looks, in order: on entry, at the shared string, before the sheet, at
+	// each of 3 rows. The error names the part being read when it was noticed,
+	// which is what tells one look from the next; a look between parts names
+	// none.
 	const sheet = "xl/worksheets/sheet1.xml"
-	for n, part := range []string{"", "xl/sharedStrings.xml", sheet, sheet, sheet} {
+	for n, part := range []string{"", "xl/sharedStrings.xml", "", sheet, sheet, sheet} {
 		_, err := ParseWorkbookContext(&doneAfter{context.Background(), n}, book, opc.Limits{}, Options{})
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("cancelled at look %d: err = %v", n+1, err)
 		}
 		if part == "" && err != context.Canceled {
-			t.Errorf("cancelled on entry: err = %v, want nothing to have been read", err)
+			t.Errorf("cancelled at look %d: err = %v, want it unwrapped", n+1, err)
 		}
 		if !strings.Contains(err.Error(), part) {
 			t.Errorf("cancelled at look %d: err = %v, want it from %s", n+1, err, part)
 		}
 	}
-	if _, err := ParseWorkbookContext(&doneAfter{context.Background(), 5}, book, opc.Limits{}, Options{}); err != nil {
+	if _, err := ParseWorkbookContext(&doneAfter{context.Background(), 6}, book, opc.Limits{}, Options{}); err != nil {
 		t.Errorf("never cancelled: %v", err)
+	}
+}
+
+// A sheet with no row is still opened, so it is still a place to stop.
+func TestEverySheetIsALookAtTheContext(t *testing.T) {
+	const sheets = 4000
+	book := xlsxOf(t, map[string]string{"xl/worksheets/sheet1.xml": `<worksheet><sheetData/></worksheet>`},
+		strings.Repeat(`<sheet name="s" sheetId="1" r:id="rId1"/>`, sheets),
+		map[string]string{"rId1": "worksheets/sheet1.xml"})
+	const budget = 1 << 30
+	c := &doneAfter{context.Background(), budget}
+	if _, err := ParseWorkbookContext(c, book, opc.Limits{}, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if looks := budget - c.n; looks != sheets+1 {
+		t.Errorf("%d looks, want one on entry and one before each of %d sheets", looks, sheets)
 	}
 }
 
