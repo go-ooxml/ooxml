@@ -5,7 +5,9 @@ package ooxml
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -46,6 +48,19 @@ var (
 // of "0", "1", "2" … in place of every word. Measured on a file LibreOffice
 // wrote from a three-line CSV: every one of its five text cells was an index.
 func ParseWorkbook(src []byte, lim opc.Limits) (*richdoc.Document, error) {
+	return ParseWorkbookContext(context.Background(), src, lim, Options{})
+}
+
+// ParseWorkbookContext is [ParseWorkbook] with a context and [Options]. The
+// context is looked at before each sheet, each row and each shared string, and
+// its error is returned (wrapped with the part's name) once it is done.
+// Opening the package itself is not interrupted; opc.Limits bounds it.
+func ParseWorkbookContext(ctx context.Context, src []byte, lim opc.Limits, opt Options) (*richdoc.Document, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	budget := opt.maxCells()
+	left := budget
 	p, err := opc.Open(src, lim)
 	if err != nil {
 		return nil, err
@@ -79,7 +94,7 @@ func ParseWorkbook(src []byte, lim opc.Limits) (*richdoc.Document, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
-			shared, err = sharedStrings(data)
+			shared, err = sharedStringsContext(ctx, data)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
@@ -88,6 +103,9 @@ func ParseWorkbook(src []byte, lim opc.Limits) (*richdoc.Document, error) {
 	var blocks []richdoc.Block
 	read := 0
 	for _, s := range sheets {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		r, ok := byID[s.relID]
 		if !ok || !opc.SameRelType(r.Type, relWorksheet) || r.External {
 			continue
@@ -103,9 +121,18 @@ func ParseWorkbook(src []byte, lim opc.Limits) (*richdoc.Document, error) {
 		if err := checkDepth(data); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		rows, err := sheetRows(data, shared)
+		rows, err := sheetRows(ctx, data, shared, left)
 		if err != nil {
+			// The budget is the workbook's, so the refusal names it rather
+			// than what this sheet happened to have left.
+			var le *LimitError
+			if errors.As(err, &le) && le.What == whatCells {
+				le.Limit = budget
+			}
 			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if len(rows) > 0 {
+			left -= len(rows) * len(rows[0])
 		}
 		read++
 		// ⛔ The heading is the sheet's own NAME from the workbook, not its
@@ -165,6 +192,10 @@ func sheetList(data []byte) ([]sheetRef, error) {
 // the string is formatted in pieces; the pieces are one string and are joined
 // without a separator.
 func sharedStrings(data []byte) ([]string, error) {
+	return sharedStringsContext(context.Background(), data)
+}
+
+func sharedStringsContext(ctx context.Context, data []byte) ([]string, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	var out []string
 	var sb strings.Builder
@@ -181,6 +212,9 @@ func sharedStrings(data []byte) ([]string, error) {
 		case xml.StartElement:
 			switch e.Name.Local {
 			case "si":
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 				if len(out) >= maxSharedStr {
 					return nil, fmt.Errorf("ooxml: more than %d shared strings", maxSharedStr)
 				}
@@ -223,7 +257,10 @@ func sharedStrings(data []byte) ([]string, error) {
 // file: this one is from the specification, and it is the defect that would
 // show up as "the numbers are in the wrong columns" on somebody's real
 // spreadsheet rather than on any fixture.
-func sheetRows(data []byte, shared []string) ([][]richdoc.Cell, error) {
+//
+// maxCells bounds the rectangle, rows × widest row, and is checked as each row
+// arrives: the padding is never built for a sheet that would not fit.
+func sheetRows(ctx context.Context, data []byte, shared []string, maxCells int) ([][]richdoc.Cell, error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	var rows [][]richdoc.Cell
 	widest := 0
@@ -239,6 +276,9 @@ func sheetRows(data []byte, shared []string) ([][]richdoc.Cell, error) {
 		if !ok || se.Name.Local != "row" {
 			continue
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if len(rows) >= maxRows {
 			return nil, fmt.Errorf("ooxml: the sheet holds more than %d rows", maxRows)
 		}
@@ -250,21 +290,22 @@ func sheetRows(data []byte, shared []string) ([][]richdoc.Cell, error) {
 			widest = len(cells)
 		}
 		rows = append(rows, cells)
+		// Divided rather than multiplied: rows × widest passes 32 bits.
+		if widest > 0 && len(rows) > maxCells/widest {
+			return nil, &LimitError{What: whatCells, Limit: maxCells}
+		}
 	}
 	// ⛔ Every row is padded to the widest, because a richdoc table is
 	// rectangular and a consumer that walked a ragged one would read past the
 	// end of a short row. The padding is at the END, where the missing cells
 	// are.
-	for i, r := range rows {
-		for len(r) < widest {
-			r = append(r, richdoc.Cell{})
-		}
-		rows[i] = r
-	}
 	// A sheet of nothing but empty rows is a sheet with no table, not a table
 	// of nothing.
 	if widest == 0 {
 		return nil, nil
+	}
+	for i, r := range rows {
+		rows[i] = append(r, make([]richdoc.Cell, widest-len(r))...)
 	}
 	return rows, nil
 }

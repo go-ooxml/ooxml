@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("<worksheet><sheetData><row><c r=\"XFD1\"/></row><row/><row/><row/><row/></sheetData></worksheet>")
